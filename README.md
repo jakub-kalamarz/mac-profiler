@@ -2,6 +2,8 @@
 
 A tiny menu bar app that watches how you actually use your Mac and tells you whether you need a new one, and if so, which.
 
+<img src="docs/screenshot.png" width="320" alt="Profiler menu showing memory and disk bars and a 'Short on RAM' verdict">
+
 It samples memory pressure, swap, P/E core load, thermals, disk space and battery health once a minute. After 3 days it gives a verdict:
 
 - **Your Mac is enough** – keep it.
@@ -39,6 +41,7 @@ The Mac lineup and Geekbench scores are a hand-kept table in [`Macs.swift`](Sour
 ```sh
 swift test
 swift run Profiler
+swift run Profiler --snapshot docs/screenshot.png  # re-render the README screenshot (demo data)
 ```
 
 ## License

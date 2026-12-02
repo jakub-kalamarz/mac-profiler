@@ -4,7 +4,13 @@ import ProfilerCore
 
 @main
 struct ProfilerApp: App {
-    @State private var monitor = Monitor()
+    @State private var monitor = Monitor(demo: CommandLine.arguments.contains("--snapshot"))
+
+    init() {
+        // `Profiler --snapshot out.png` renders the menu with demo data (for the README) and exits.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count { snapshot(to: args[i + 1]); exit(0) }
+    }
 
     var body: some Scene {
         MenuBarExtra("Profiler", systemImage: monitor.verdict?.needsNewMac == true ? "exclamationmark.circle" : "gauge.with.dots.needle.33percent") {
@@ -23,8 +29,9 @@ final class Monitor {
     let mac = CurrentMac.detect()
     private let sampler = Sampler()
 
-    init() {
+    init(demo: Bool = false) {
         NSApplication.shared.setActivationPolicy(.accessory) // no Dock icon, also when run via `swift run`
+        if demo { samples = demoSamples(); evaluate(); return }
         // On by default (the advice needs days of samples), but only once, so turning it off sticks.
         if !UserDefaults.standard.bool(forKey: "loginItemSet") {
             UserDefaults.standard.set(true, forKey: "loginItemSet")
@@ -56,6 +63,28 @@ final class Monitor {
         verdict = advise(samples, mac: mac)
         pick = verdict.flatMap { ProfilerCore.pick($0) }
     }
+}
+
+/// 4 days of the current reading with regular memory pressure, so the demo shows a verdict.
+@MainActor private func demoSamples() -> [Sample] {
+    let now = Sampler().sample()
+    return (0..<96).map { i in
+        var s = now
+        s.t = now.t.addingTimeInterval(Double(i - 95) * 3600)
+        if i % 5 == 0 { s.pressure = 2; s.swapGB = 3 }
+        return s
+    }
+}
+
+@MainActor private func snapshot(to path: String) {
+    let view = NSHostingView(rootView: ContentView(monitor: Monitor(demo: true)).background(.background))
+    view.frame.size = view.fittingSize
+    let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = view
+    view.layoutSubtreeIfNeeded()
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
 }
 
 struct ContentView: View {
@@ -120,6 +149,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Suggested: \(p.model.name) \(p.model.chip)").bold()
                         Text("\(p.ramGB) GB RAM · \(gb(p.ssdGB)) SSD · from $\(p.model.priceUSD)").foregroundStyle(.secondary)
+                        Link("Find on Amazon →", destination: amazon(p))
                     }
                     .font(.callout)
                 } else {
@@ -150,12 +180,21 @@ struct ContentView: View {
         }
     }
 
+    private func amazon(_ p: Pick) -> URL {
+        var c = URLComponents(string: "https://www.amazon.com/s")!
+        c.queryItems = [URLQueryItem(name: "k", value: "Apple \(p.model.name) \(p.model.chip) \(p.ramGB)GB \(gb(p.ssdGB))")]
+        return c.url!
+    }
+
     private func gb(_ n: Int) -> String { n >= 1024 ? "\(n / 1024) TB" : "\(n) GB" }
 
     private func bar(_ label: String, _ detail: String, value v: Double, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack { Text(label); Spacer(); Text(detail).monospacedDigit().foregroundStyle(.secondary) }.font(.callout)
-            ProgressView(value: min(max(v, 0), 1)).tint(tint)
+            // drawn by hand: ProgressView drops its tint when the window isn't key
+            Capsule().fill(.quaternary).frame(height: 6).overlay(alignment: .leading) {
+                GeometryReader { g in Capsule().fill(tint).frame(width: g.size.width * min(max(v, 0), 1)) }
+            }
         }
     }
 
