@@ -112,6 +112,9 @@ struct ContentView: View {
                 Toggle("Open at login", isOn: Binding(get: { monitor.launchAtLogin }, set: { monitor.setLaunchAtLogin($0) }))
                     .toggleStyle(.checkbox)
                 Spacer()
+                Button("Stats") {
+                    if let url = try? StatsPage.write(monitor.samples, mac: monitor.mac) { NSWorkspace.shared.open(url) }
+                }
                 Button("Quit") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
             }
             .font(.callout)

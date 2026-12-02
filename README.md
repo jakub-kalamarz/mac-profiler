@@ -10,7 +10,15 @@ It samples memory pressure, swap, P/E core load, thermals, disk space and batter
 - **Short on RAM / CPU / Disk** – with the cheapest current Mac that covers what you were missing.
 - **Battery is worn** – replace the battery, not the Mac.
 
-No network, no telemetry. Samples stay in `~/Library/Application Support/Profiler/samples.jsonl` (last 30 days).
+## Stats
+
+**Stats** in the menu opens a page in your browser with charts of memory, swap, CPU (P/E cores) and network traffic over 24 h / 7 days / 30 days, plus the apps that used the most CPU and memory.
+
+<img src="docs/stats.png" alt="Stats page with memory, CPU and network charts and a top apps table">
+
+## Privacy
+
+No network, no telemetry. Samples stay in `~/Library/Application Support/Profiler/samples.jsonl` (last 30 days). The stats page is a local file with the data embedded and no external scripts.
 
 ## Install
 

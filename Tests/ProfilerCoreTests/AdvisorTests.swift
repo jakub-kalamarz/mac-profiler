@@ -60,3 +60,13 @@ func days(_ tweak: (inout Sample, Int) -> Void = { _, _ in }) -> [Sample] {
     let s = Sampler().sample()
     #expect(s.usedMemGB > 0 && s.diskTotalGB > 0 && (1...4).contains(s.pressure))
 }
+
+@Test func samplerReadsAppsAndNetwork() {
+    let sampler = Sampler()
+    _ = (0..<2_000_000).reduce(0, &+) // burn a little CPU so this test process shows up
+    let s = sampler.sample()
+    let apps = s.apps ?? []
+    #expect(!apps.isEmpty && apps.count <= 10 && Set(apps.map(\.name)).count == apps.count)
+    #expect(apps.contains { $0.memGB > 0 })
+    #expect((s.netInMB ?? -1) >= 0 && (s.netOutMB ?? -1) >= 0)
+}

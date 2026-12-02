@@ -16,6 +16,15 @@ public struct Sample: Codable, Equatable {
     public var diskTotalGB: Double
     public var batteryHealth: Double? // max / design capacity, nil on desktops
     public var batteryCycles: Int?
+    public var netInMB: Double?       // received since the previous sample, all non-loopback interfaces
+    public var netOutMB: Double?
+    public var apps: [AppUsage]?      // top apps by CPU and by memory
+}
+
+public struct AppUsage: Codable, Equatable {
+    public var name: String
+    public var cpu: Double            // cores busy, 1 = one full core
+    public var memGB: Double          // physical footprint, summed over the app's processes
 }
 
 public struct CurrentMac: Equatable {
@@ -34,6 +43,8 @@ public final class Sampler {
     private var prevTicks: [(busy: UInt32, total: UInt32)] = []
     private var prevSwapouts: UInt64?
     private var prevTime = Date()
+    private var prevNet: (in: UInt32, out: UInt32)?
+    private var prevProcCPU: [pid_t: UInt64] = [:]
 
     public init() { _ = sample() } // first call only sets the baselines for the deltas
 
@@ -61,6 +72,9 @@ public final class Sampler {
         let (p, e) = cpuBusy()
         let disk = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
         let battery = batteryInfo()
+        let net = netBytes()
+        let netDelta = prevNet.map { (Double(net.in &- $0.in) / 1e6, Double(net.out &- $0.out) / 1e6) }
+        prevNet = net
 
         return Sample(t: now,
                       pressure: sysctlInt("kern.memorystatus_vm_pressure_level") ?? 1,
@@ -73,7 +87,10 @@ public final class Sampler {
                       diskFreeGB: Double(disk?.volumeAvailableCapacityForImportantUsage ?? 0) / gb,
                       diskTotalGB: Double(disk?.volumeTotalCapacity ?? 0) / gb,
                       batteryHealth: battery?.health,
-                      batteryCycles: battery?.cycles)
+                      batteryCycles: battery?.cycles,
+                      netInMB: netDelta.map { round2($0.0) },
+                      netOutMB: netDelta.map { round2($0.1) },
+                      apps: topApps(seconds: minutes * 60))
     }
 
     private func vmStats() -> vm_statistics64 {
@@ -116,6 +133,57 @@ public final class Sampler {
         return (share(eCount..<ticks.count), share(0..<eCount))
     }
 
+    // shortcut: if_data counters are 32-bit, so >4 GB in one minute (~570 Mbit/s sustained) undercounts; switch to NET_RT_IFLIST2 if that matters
+    private func netBytes() -> (in: UInt32, out: UInt32) {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0 else { return (0, 0) }
+        defer { freeifaddrs(head) }
+        var i: UInt32 = 0, o: UInt32 = 0
+        for ifa in sequence(first: head, next: { $0?.pointee.ifa_next }).compactMap({ $0?.pointee }) {
+            guard ifa.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), !String(cString: ifa.ifa_name).hasPrefix("lo"),
+                  let data = ifa.ifa_data?.assumingMemoryBound(to: if_data.self).pointee else { continue }
+            i &+= data.ifi_ibytes; o &+= data.ifi_obytes
+        }
+        return (i, o)
+    }
+
+    /// Top 5 apps by CPU and top 5 by memory, processes grouped by their outermost .app bundle.
+    // shortcut: only this user's processes are readable (root ones like WindowServer are skipped), fine for "which of my apps"
+    private func topApps(seconds: Double) -> [AppUsage] {
+        var tb = mach_timebase_info()
+        mach_timebase_info(&tb)
+        var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
+        let n = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+        var byApp: [String: AppUsage] = [:]
+        var cpuNow: [pid_t: UInt64] = [:]
+        for pid in pids.prefix(max(n, 0)) where pid > 0 {
+            var ri = rusage_info_v2()
+            let ok = withUnsafeMutablePointer(to: &ri) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+            } == 0
+            guard ok else { continue }
+            let t = ri.ri_user_time + ri.ri_system_time // mach time units
+            cpuNow[pid] = t
+            let cpu = prevProcCPU[pid].flatMap { t >= $0 ? Double(t - $0) * Double(tb.numer) / Double(tb.denom) / 1e9 / seconds : nil } ?? 0
+            let name = appName(pid)
+            byApp[name, default: AppUsage(name: name, cpu: 0, memGB: 0)].cpu += cpu
+            byApp[name, default: AppUsage(name: name, cpu: 0, memGB: 0)].memGB += Double(ri.ri_phys_footprint) / 1_073_741_824
+        }
+        prevProcCPU = cpuNow
+        let all = Array(byApp.values)
+        let top = all.sorted { $0.cpu > $1.cpu }.prefix(5) + all.sorted { $0.memGB > $1.memGB }.prefix(5)
+        var seen = Set<String>()
+        return top.filter { seen.insert($0.name).inserted }.map { AppUsage(name: $0.name, cpu: round2($0.cpu), memGB: round2($0.memGB)) }
+    }
+
+    private func appName(_ pid: pid_t) -> String {
+        var buf = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return "?" }
+        let parts = String(cString: buf).split(separator: "/")
+        if let app = parts.first(where: { $0.hasSuffix(".app") }) { return String(app.dropLast(4)) }
+        return parts.last.map(String.init) ?? "?"
+    }
+
     private func batteryInfo() -> (health: Double?, cycles: Int?)? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { return nil }
@@ -127,6 +195,8 @@ public final class Sampler {
         return (health, prop("CycleCount"))
     }
 }
+
+func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }
 
 func sysctlInt(_ name: String) -> Int? {
     var value: Int64 = 0 // zero-filled, so 32-bit values read correctly on little-endian too
