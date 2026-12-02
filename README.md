@@ -1,0 +1,46 @@
+# Mac Profiler
+
+A tiny menu bar app that watches how you actually use your Mac and tells you whether you need a new one, and if so, which.
+
+It samples memory pressure, swap, P/E core load, thermals, disk space and battery health once a minute. After 3 days it gives a verdict:
+
+- **Your Mac is enough** – keep it.
+- **Short on RAM / CPU / Disk** – with the cheapest current Mac that covers what you were missing.
+- **Battery is worn** – replace the battery, not the Mac.
+
+No network, no telemetry. Samples stay in `~/Library/Application Support/Profiler/samples.jsonl` (last 30 days).
+
+## Install
+
+Requires macOS 14+ on Apple silicon and Swift 5.10+ (Xcode or Command Line Tools).
+
+```sh
+git clone https://github.com/jakub-kalamarz/mac-profiler.git
+cd mac-profiler
+./bundle.sh && open Profiler.app
+```
+
+Move `Profiler.app` to `/Applications` if you like. It opens at login by default (toggle in the menu).
+
+## How it decides
+
+Thresholds live at the top of [`Sources/ProfilerCore/Advisor.swift`](Sources/ProfilerCore/Advisor.swift):
+
+| Need | Triggered when |
+|------|----------------|
+| RAM  | memory pressure ≥ warning in >5% of samples, swap > 2 GB in >10%, or p95 swap-outs > 1000 pages/min |
+| CPU  | p95 P-core load > 85%, load above core count in >10% of samples, or serious thermal state in >2% |
+| Disk | under 10% or 20 GB free |
+
+The Mac lineup and Geekbench scores are a hand-kept table in [`Macs.swift`](Sources/ProfilerCore/Macs.swift). Prices are US base prices. PRs welcome when Apple ships something new.
+
+## Development
+
+```sh
+swift test
+swift run Profiler
+```
+
+## License
+
+MIT
