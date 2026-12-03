@@ -30,6 +30,14 @@ public struct Pick: Equatable {
     public var model: MacModel
     public var ramGB: Int
     public var ssdGB: Int
+
+    public var ssdLabel: String { ssdGB >= 1024 ? "\(ssdGB / 1024) TB" : "\(ssdGB) GB" }
+
+    public var amazonURL: URL {
+        var c = URLComponents(string: "https://www.amazon.com/s")!
+        c.queryItems = [URLQueryItem(name: "k", value: "Apple \(model.name) \(model.chip) \(ramGB)GB \(ssdLabel)")]
+        return c.url!
+    }
 }
 
 public func hoursCollected(_ s: [Sample]) -> Double {

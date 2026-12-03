@@ -70,3 +70,27 @@ func days(_ tweak: (inout Sample, Int) -> Void = { _, _ in }) -> [Sample] {
     #expect(apps.contains { $0.memGB > 0 })
     #expect((s.netInMB ?? -1) >= 0 && (s.netOutMB ?? -1) >= 0)
 }
+
+@Test func statsPageIsSelfContained() throws {
+    // a week of 5-minute samples with a workday rhythm, a sleep gap and some apps
+    var rng = SystemRandomNumberGenerator()
+    let now = Date()
+    let samples: [Sample] = (0..<2016).compactMap { i in
+        if (1200..<1300).contains(i) { return nil }
+        let t = now.addingTimeInterval(Double(i - 2016) * 300)
+        let h = Calendar.current.component(.hour, from: t), day = (8..<19).contains(h) ? 1.0 : 0.3
+        let r = { Double.random(in: 0...1, using: &rng) }
+        let apps = [("Google Chrome", 1.2, 3.1), ("Xcode", 0.9, 2.4), ("Docker", 0.6, 2.0), ("Slack", 0.2, 0.9), ("Claude", 0.3, 0.8), ("Spotify", 0.1, 0.4)]
+            .map { AppUsage(name: $0.0, cpu: $0.1 * day * r(), memGB: $0.2 * (0.7 + 0.3 * r())) }
+        return Sample(t: t, pressure: r() < 0.05 * day ? 2 : 1, usedMemGB: 8 + 5 * day + 2 * r(), swapGB: day * 3 * r(),
+                      swapoutsPerMin: 0, cpuP: min(1, 0.1 + 0.5 * day * r()), cpuE: 0.1 + 0.3 * r(), load1: 3, thermal: 0,
+                      diskFreeGB: 365, diskTotalGB: 494, batteryHealth: 0.88, batteryCycles: 412,
+                      netInMB: day * 40 * r(), netOutMB: day * 8 * r(), apps: apps)
+    }
+    let v = advise(samples, mac: m1Pro)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("profiler-stats-demo.html")
+    _ = try StatsPage.write(samples, mac: m1Pro, verdict: v, pick: v.flatMap { pick($0) }, to: url)
+    let html = try String(contentsOf: url, encoding: .utf8)
+    #expect(!html.contains("__DATA__") && !html.contains("__META__") && !html.contains("__ECHARTS__"))
+    #expect(html.contains("echarts") && html.contains("Google Chrome"))
+}

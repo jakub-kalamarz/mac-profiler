@@ -12,13 +12,13 @@ It samples memory pressure, swap, P/E core load, thermals, disk space and batter
 
 ## Stats
 
-**Stats** in the menu opens a page in your browser with charts of memory, swap, CPU (P/E cores) and network traffic over 24 h / 7 days / 30 days, plus the apps that used the most CPU and memory.
+**Stats** in the menu opens a report in your browser: health rings for memory, CPU, disk and battery, synced zoomable timelines of memory (with memory-pressure bands), CPU cores and network traffic, a weekly rhythm heatmap, the hungriest apps, where your memory goes, and auto-picked highlights. Ranges: 24 h, 7 days, 30 days. Light and dark mode.
 
-<img src="docs/stats.png" alt="Stats page with memory, CPU and network charts and a top apps table">
+<img src="docs/stats.png" alt="Stats report: health rings, memory/CPU/network timelines, weekly heatmap, top apps and memory treemap">
 
 ## Privacy
 
-No network, no telemetry. Samples stay in `~/Library/Application Support/Profiler/samples.jsonl` (last 30 days). The stats page is a local file with the data embedded and no external scripts.
+No network, no telemetry. Samples stay in `~/Library/Application Support/Profiler/samples.jsonl` (last 30 days). The stats report is a single local HTML file with the data and charting library embedded, so it makes no network requests.
 
 ## Install
 
@@ -54,4 +54,4 @@ swift run Profiler --snapshot docs/screenshot.png  # re-render the README screen
 
 ## License
 
-MIT
+MIT. Bundles [Apache ECharts](https://echarts.apache.org) 5.5.1 (Apache 2.0) for the stats report.

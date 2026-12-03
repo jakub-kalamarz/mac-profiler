@@ -113,7 +113,7 @@ struct ContentView: View {
                     .toggleStyle(.checkbox)
                 Spacer()
                 Button("Stats") {
-                    if let url = try? StatsPage.write(monitor.samples, mac: monitor.mac) { NSWorkspace.shared.open(url) }
+                    if let url = try? StatsPage.write(monitor.samples, mac: monitor.mac, verdict: monitor.verdict, pick: monitor.pick) { NSWorkspace.shared.open(url) }
                 }
                 Button("Quit") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
             }
@@ -151,8 +151,8 @@ struct ContentView: View {
                 if let p = monitor.pick {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Suggested: \(p.model.name) \(p.model.chip)").bold()
-                        Text("\(p.ramGB) GB RAM · \(gb(p.ssdGB)) SSD · from $\(p.model.priceUSD)").foregroundStyle(.secondary)
-                        Link("Find on Amazon →", destination: amazon(p))
+                        Text("\(p.ramGB) GB RAM · \(p.ssdLabel) SSD · from $\(p.model.priceUSD)").foregroundStyle(.secondary)
+                        Link("Find on Amazon →", destination: p.amazonURL)
                     }
                     .font(.callout)
                 } else {
@@ -182,14 +182,6 @@ struct ContentView: View {
         case .disk: "Disk: under 10% or 20 GB free."
         }
     }
-
-    private func amazon(_ p: Pick) -> URL {
-        var c = URLComponents(string: "https://www.amazon.com/s")!
-        c.queryItems = [URLQueryItem(name: "k", value: "Apple \(p.model.name) \(p.model.chip) \(p.ramGB)GB \(gb(p.ssdGB))")]
-        return c.url!
-    }
-
-    private func gb(_ n: Int) -> String { n >= 1024 ? "\(n / 1024) TB" : "\(n) GB" }
 
     private func bar(_ label: String, _ detail: String, value v: Double, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
