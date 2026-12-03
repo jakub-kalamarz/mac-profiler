@@ -25,6 +25,8 @@ public struct AppUsage: Codable, Equatable {
     public var name: String
     public var cpu: Double            // cores busy, 1 = one full core
     public var memGB: Double          // physical footprint, summed over the app's processes
+
+    public init(name: String, cpu: Double, memGB: Double) { self.name = name; self.cpu = cpu; self.memGB = memGB }
 }
 
 public struct CurrentMac: Equatable {
